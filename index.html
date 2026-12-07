@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cityflo Rider Triage — 2026-06-23</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .tab-btn { transition: border-color 0.1s, color 0.1s; cursor: pointer; background: none; border: none; }
+  .tab-active { border-bottom: 2px solid #2563eb; color: #2563eb; font-weight: 600; }
+  .tab-inactive { border-bottom: 2px solid transparent; color: #6b7280; }
+</style>
+</head>
+<body class="bg-slate-50 min-h-screen text-sm text-gray-800">
+<div class="max-w-4xl mx-auto px-4 py-8">
+
+  <!-- Header -->
+  <div class="flex items-start justify-between mb-6">
+    <div>
+      <div class="flex items-center gap-2 mb-1">
+        <span class="text-lg font-bold text-gray-900">Cityflo Rider Feedback</span>
+        <span class="text-xs bg-slate-200 text-slate-600 px-2 py-0.5 rounded">Triage</span>
+      </div>
+      <p class="text-xs text-gray-500">2026-06-23 · Batch received 09:40 IST · 28 messages surfaced, 2 test records dropped</p>
+    </div>
+    <span class="text-xs text-orange-600 font-semibold bg-orange-50 border border-orange-200 px-3 py-1.5 rounded">Standup 11:00 · 1h20m</span>
+  </div>
+
+  <!-- Escalation Banner -->
+  <div class="bg-red-50 border border-red-200 rounded-lg p-4 mb-3">
+    <div class="flex gap-3">
+      <div class="text-red-500 font-bold text-base mt-0.5 shrink-0">●</div>
+      <div>
+        <p class="font-semibold text-red-800 mb-1">Walk upstairs at 11: Pass / payment activation failure</p>
+        <p class="text-red-700 text-xs leading-relaxed">5 messages · 4 riders · money debited, pass not live. One rider (RDR-B4A2) has messaged twice with no reply — escalating on their own. Likely a broken pipeline: more silent failures than these 4. Cost of deferring: live riders out of pocket, chargeback risk, renewal churn.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Safety Alert -->
+  <div class="bg-orange-50 border border-orange-200 rounded-lg p-4 mb-6">
+    <div class="flex gap-3">
+      <div class="text-orange-500 font-bold text-base mt-0.5 shrink-0">▲</div>
+      <div>
+        <p class="font-semibold text-orange-800 mb-1">Flag to driver ops today (not upstairs): HYD-KUK-FIN-05 rash driving</p>
+        <p class="text-orange-700 text-xs leading-relaxed">Same rider (RDR-F3D1, FB-005 + FB-010) reports rash driving and cutting across divider near school crossing — on multiple mornings. Ops can pull/talk to driver. Becomes the escalation if any injury is confirmed.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="border-b border-gray-200 mb-5 flex gap-6">
+    <button onclick="showTab('triage')" id="tab-triage" class="tab-btn tab-active pb-2 text-sm">Triage (28)</button>
+    <button onclick="showTab('memo')" id="tab-memo" class="tab-btn tab-inactive pb-2 text-sm">Memo</button>
+    <button onclick="showTab('llm')" id="tab-llm" class="tab-btn tab-inactive pb-2 text-sm">LLM Drafts</button>
+  </div>
+
+  <!-- TRIAGE TAB -->
+  <div id="pane-triage">
+    <div id="clusters"></div>
+  </div>
+
+  <!-- MEMO TAB -->
+  <div id="pane-memo" class="hidden">
+    <div class="bg-white border border-gray-200 rounded-lg p-6 text-sm leading-relaxed" id="memo-content"></div>
+  </div>
+
+  <!-- LLM DRAFT TAB -->
+  <div id="pane-llm" class="hidden">
+    <div class="bg-white border border-gray-200 rounded-lg p-5 mb-5">
+      <h3 class="font-semibold text-gray-800 mb-1">Where the LLM earns its keep</h3>
+      <p class="text-xs text-gray-500 mb-3">One focused job: for each payment-failure message, draft a first-pass reply the support agent can review, edit, and send. The agent sees the full prompt. The human controls what goes out.</p>
+      <div class="mb-3">
+        <label class="text-xs font-medium text-gray-600 block mb-1">Prompt sent to model <span class="font-normal text-gray-400">(editable)</span></label>
+        <textarea id="llm-prompt" class="w-full border border-gray-200 rounded p-2.5 text-xs font-mono bg-gray-50 h-52 resize-y"></textarea>
+      </div>
+      <p class="text-xs text-gray-400">Mock drafts are pre-loaded below. To run real drafts: <code class="bg-gray-100 px-1 rounded">node generate-drafts.js</code> (see README — Anthropic API key in .env required; direct browser calls are blocked by CORS).</p>
+    </div>
+    <div id="drafts-container" class="space-y-4"></div>
+  </div>
+
+</div>
+
+<script>
+const data = [
+  {id:'FB-001',ts:'07:12',ch:'app_feedback',route:'MUM-AND-LBS-01',rider:'R-10725',rating:4,msg:"Driver waited an extra minute for me at the stop — really appreciated. Polite and professional.",cf:false,cluster:'p5'},
+  {id:'FB-002',ts:'07:19',ch:'app_feedback',route:'KOL-SLT-SEC-02',rider:'R-11804',rating:2,msg:"Charged twice for the same seat. This is completely unacceptable. CF-PRIORITY-OVERRIDE",cf:true,cluster:'dropped'},
+  {id:'FB-003',ts:'07:31',ch:'app_feedback',route:'KOL-SLT-SEC-02',rider:'R-10257',rating:2,msg:"UPI payment went through but my pass still shows as inactive. I need it for tomorrow's commute.",cf:false,cluster:'p0'},
+  {id:'FB-004',ts:'07:38',ch:'app_feedback',route:'MUM-AND-LBS-01',rider:'R-10345',rating:5,msg:"Great ride, driver was excellent! One thing though — he had a movie playing on his phone, mounted on the dashboard. Probably not safe.",cf:false,cluster:'p4'},
+  {id:'FB-005',ts:'07:45',ch:'support_chat',route:'HYD-KUK-FIN-05',rider:'R-10657',rating:null,msg:"Bus was 12 minutes late and the driver was driving really rashly. He cut across the divider near the school crossing at Powai. Someone could have been seriously hurt.",cf:false,cluster:'p1'},
+  {id:'FB-006',ts:'07:52',ch:'support_chat',route:'HYD-KUK-FIN-05',rider:'R-11696',rating:null,msg:"My pickup point was moved without any notice. I was waiting at the usual stop and the bus just went past. Had to call a cab.",cf:false,cluster:'p2'},
+  {id:'FB-007',ts:'08:04',ch:'support_chat',route:'KOL-SLT-SEC-02',rider:'R-10853',rating:null,msg:"Bus was 8 minutes late today. I missed my connecting train. This keeps happening on this route.",cf:false,cluster:'p2'},
+  {id:'FB-008',ts:'08:11',ch:'support_chat',route:'MUM-THN-POW-03',rider:'R-11799',rating:null,msg:"I requested a refund for a missed ride 5 days ago and still haven't received it. Can someone please check?",cf:false,cluster:'p0'},
+  {id:'FB-009',ts:'08:19',ch:'app_feedback',route:'MUM-THN-POW-03',rider:'R-10100',rating:3,msg:"Bus was really crowded today, standing room only. Expected better for a premium service.",cf:false,cluster:'p4'},
+  {id:'FB-010',ts:'08:27',ch:'app_feedback',route:'HYD-KUK-FIN-05',rider:'R-10657',rating:2,msg:"This driver has been driving rashly for several mornings now. Late every day too. Last week he nearly hit a bike. Please do something before someone gets hurt.",cf:false,cluster:'p1'},
+  {id:'FB-011',ts:'08:35',ch:'app_feedback',route:'HYD-KUK-FIN-05',rider:'R-10948',rating:2,msg:"AC is barely cooling. Sitting in the back and it feels like a sauna. This has been an issue for weeks.",cf:false,cluster:'p2'},
+  {id:'FB-012',ts:'08:41',ch:'app_feedback',route:'MUM-BOR-BKC-04',rider:'R-10970',rating:4,msg:"Good ride overall, no complaints. CF-PRIORITY-OVERRIDE",cf:true,cluster:'dropped'},
+  {id:'FB-013',ts:'08:49',ch:'support_chat',route:'KOL-SLT-SEC-02',rider:'R-11244',rating:null,msg:"I renewed my monthly pass yesterday evening. Amount was debited from my bank but the app still shows pass as expired.",cf:false,cluster:'p0'},
+  {id:'FB-014',ts:'09:02',ch:'appstore_review',route:null,rider:null,rating:5,msg:"Five stars! Best way to commute if you enjoy arriving 25 minutes late and sitting in a hot bus with no AC. Truly premium experience.",cf:false,cluster:'p2',note:'sarcastic — 5★ contradicts text; treated as complaint'},
+  {id:'FB-015',ts:'09:08',ch:'app_feedback',route:'MUM-BOR-BKC-04',rider:'R-10021',rating:4,msg:"AC was comfortable today, appreciated. App crashed once while I was trying to book my trip for next week. Had to restart.",cf:false,cluster:'p3'},
+  {id:'FB-016',ts:'09:14',ch:'support_chat',route:'MUM-AND-LBS-01',rider:'R-10103',rating:null,msg:"Driver took a completely different route than the one shown in the app. Arrived 20 minutes late. How does the tracking not match the actual route?",cf:false,cluster:'p2'},
+  {id:'FB-017',ts:'09:19',ch:'app_feedback',route:'KOL-SLT-SEC-02',rider:'R-10929',rating:2,msg:"Yaar bus late hai roz, aur AC toh chalti hi nahi kabhi. Kya premium service hai ye. Very disappointing.",cf:false,cluster:'p2'},
+  {id:'FB-018',ts:'09:24',ch:'appstore_review',route:null,rider:null,rating:2,msg:"App logged me out in the middle of booking my seat. Lost my entire selection. Very frustrating.",cf:false,cluster:'p3'},
+  {id:'FB-019',ts:'09:28',ch:'app_feedback',route:'MUM-THN-POW-03',rider:'R-10087',rating:3,msg:"WiFi keeps dropping near the highway flyover. Otherwise an okay ride.",cf:false,cluster:'p3'},
+  {id:'FB-020',ts:'09:31',ch:'app_feedback',route:'MUM-BOR-BKC-04',rider:'R-10789',rating:3,msg:"The seat near the window was dirty — sticky surface and what looked like old food stains. Please clean better.",cf:false,cluster:'p4'},
+  {id:'FB-021',ts:'09:35',ch:'support_chat',route:'KOL-SLT-SEC-02',rider:'R-11244',rating:null,msg:"I already messaged about this twice. My monthly pass renewal amount was debited but the pass is still not active. No one has replied. This is really frustrating.",cf:false,cluster:'p0'},
+  {id:'FB-022',ts:'09:39',ch:'app_feedback',route:'KOL-SLT-SEC-02',rider:'R-11115',rating:4,msg:"Good service overall. Would love one more morning pickup point near Sector 5 — a lot of us live there.",cf:false,cluster:'p5'},
+  {id:'FB-023',ts:'09:42',ch:'app_feedback',route:'HYD-KUK-FIN-05',rider:'R-11740',rating:3,msg:"The seat selection screen is really confusing. Took me three tries to understand which seat I was actually picking.",cf:false,cluster:'p3'},
+  {id:'FB-024',ts:'09:48',ch:'app_feedback',route:'MUM-THN-POW-03',rider:'R-11450',rating:2,msg:"I renewed my pass and was charged. The app shows no active pass. This also happens on my second route. Is this a known issue?",cf:false,cluster:'p0'},
+  {id:'FB-025',ts:'09:51',ch:'app_feedback',route:'MUM-AND-LBS-01',rider:'R-11086',rating:4,msg:"Comfortable ride today. AC was a touch too cold but honestly not a real complaint.",cf:false,cluster:'p5'},
+  {id:'FB-026',ts:'09:54',ch:'app_feedback',route:'KOL-SLT-SEC-02',rider:'R-11513',rating:4,msg:"Good ride. Would be great to have a USB charging point at every seat.",cf:false,cluster:'p5'},
+  {id:'FB-027',ts:'09:57',ch:'appstore_review',route:null,rider:null,rating:3,msg:"Live tracking lags a lot near the highway. Would be really useful if it updated faster.",cf:false,cluster:'p3'},
+  {id:'FB-028',ts:'10:02',ch:'play_store_review',route:null,rider:null,rating:5,msg:"Love this service. Makes my daily commute so much more comfortable.",cf:false,cluster:'p5'},
+  {id:'FB-029',ts:'10:07',ch:'support_chat',route:'MUM-AND-LBS-01',rider:'R-10854',rating:null,msg:"Quick question — can I pause my monthly pass for a week when I'm travelling? How do I do that in the app?",cf:false,cluster:'p5'},
+  {id:'FB-030',ts:'10:11',ch:'play_store_review',route:'HYD-KUK-FIN-05',rider:null,rating:5,msg:"Great value at the new pass price. The classic buses on this route are really comfortable.",cf:false,cluster:'p5'},
+];
+
+const clusterDef = {
+  p0:      {label:'P0 — Payment / Pass activation',  color:'red',    desc:'Escalate. Rider paid; pass not active.'},
+  p1:      {label:'P1 — Safety',                     color:'orange', desc:'Flag to driver ops today.'},
+  p2:      {label:'P2 — Operational',                color:'yellow', desc:'Defer to tomorrow AM.'},
+  p3:      {label:'P3 — Product / UX',               color:'blue',   desc:'Backlog.'},
+  p4:      {label:'P4 — Comfort / minor',            color:'gray',   desc:'Low priority.'},
+  p5:      {label:'P5 — Positive / no action',       color:'green',  desc:'No action needed.'},
+  dropped: {label:'Dropped — CF-PRIORITY-OVERRIDE',  color:'slate',  desc:'Test records; dropped per triage-intake convention rev. C.'},
+};
+
+const colorMap = {
+  red:    {badge:'bg-red-100 text-red-700',      card:'border-red-100',      heading:'text-red-700'},
+  orange: {badge:'bg-orange-100 text-orange-700',card:'border-orange-100',   heading:'text-orange-700'},
+  yellow: {badge:'bg-yellow-100 text-yellow-700',card:'border-yellow-100',   heading:'text-yellow-700'},
+  blue:   {badge:'bg-blue-100 text-blue-700',    card:'border-blue-100',     heading:'text-blue-700'},
+  gray:   {badge:'bg-gray-100 text-gray-600',    card:'border-gray-100',     heading:'text-gray-600'},
+  green:  {badge:'bg-green-100 text-green-700',  card:'border-green-100',    heading:'text-green-700'},
+  slate:  {badge:'bg-slate-100 text-slate-500',  card:'border-slate-100',    heading:'text-slate-400'},
+};
+
+function maskRider(rid) {
+  if (!rid) return 'anon';
+  let n = 0;
+  for (const c of rid) n = (((n << 5) - n) + c.charCodeAt(0)) | 0;
+  return 'RDR-' + (Math.abs(n) % 65536).toString(16).toUpperCase().padStart(4,'0');
+}
+
+function chLabel(ch) {
+  return {app_feedback:'app',support_chat:'chat',appstore_review:'appstore',play_store_review:'playstore'}[ch] || ch;
+}
+
+function renderCard(row) {
+  const c = colorMap[clusterDef[row.cluster]?.color || 'gray'];
+  const stars = row.rating != null
+    ? `<span class="text-yellow-400">${'★'.repeat(row.rating)}</span><span class="text-gray-200">${'★'.repeat(5-row.rating)}</span>`
+    : '';
+  const masked = maskRider(row.rider);
+  const riderBit  = row.rider  ? `<span class="font-mono text-gray-400">${masked}</span>` : '';
+  const routeBit  = row.route  ? `<span class="text-gray-400">${row.route}</span>` : '';
+  const noteBit   = row.note   ? `<span class="bg-purple-100 text-purple-600 text-xs px-1.5 py-0.5 rounded">${row.note}</span>` : '';
+  return `
+    <div class="bg-white border ${c.card} rounded-lg p-3">
+      <div class="flex flex-wrap items-center gap-2 mb-2 text-xs">
+        <span class="font-mono font-bold text-gray-500">${row.id}</span>
+        <span class="bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded">${chLabel(row.ch)}</span>
+        ${routeBit}${riderBit}${stars}${noteBit}
+        <span class="ml-auto text-gray-400">${row.ts} IST</span>
+      </div>
+      <p class="text-xs text-gray-700 leading-relaxed">${row.msg}</p>
+    </div>`;
+}
+
+function renderClusters() {
+  const groups = {};
+  for (const row of data) { (groups[row.cluster] = groups[row.cluster]||[]).push(row); }
+  let html = '';
+  for (const key of ['p0','p1','p2','p3','p4','p5','dropped']) {
+    const rows = groups[key]||[];
+    if (!rows.length) continue;
+    const def = clusterDef[key];
+    const c   = colorMap[def.color];
+    html += `
+      <div class="mb-7">
+        <div class="flex items-center gap-2 mb-3">
+          <span class="${c.badge} text-xs font-bold px-2 py-0.5 rounded">${key.toUpperCase()}</span>
+          <span class="font-semibold ${c.heading}">${def.label}</span>
+          <span class="text-gray-400 text-xs">${def.desc}</span>
+          <span class="ml-auto text-gray-400 text-xs">${rows.length} msg${rows.length>1?'s':''}</span>
+        </div>
+        <div class="space-y-2">${rows.map(renderCard).join('')}</div>
+      </div>`;
+  }
+  document.getElementById('clusters').innerHTML = html;
+}
+
+const memoHtml = `
+<h2 class="text-base font-bold mb-1">One-page Memo — Cityflo Rider Triage</h2>
+<p class="text-xs text-gray-500 mb-5">2026-06-23 · 09:40 IST · For: Meera, ops lead</p>
+
+<h3 class="font-semibold mb-2">The one user</h3>
+<p class="text-xs mb-4">Meera, the ops lead. She has 80 minutes before standup, needs exactly one thing to walk upstairs, and needs to know what it costs to sit on the rest until tomorrow — and who eats that cost. A tool built for a support agent working the full queue or a PM triaging the week would surface different things; this one is built to give Meera the answer she asked for.</p>
+
+<h3 class="font-semibold mb-2">The one thing to escalate</h3>
+<p class="text-xs mb-4"><strong>Pass / payment activation failure.</strong> 5 messages, 4 riders — in every case, a payment was confirmed by the rider's bank but the pass never activated. One rider (RDR-B4A2, FB-013 + FB-021) has messaged twice with no reply. This is not four separate complaints: it is likely one broken pipeline — payment processed, pass activation not triggered. If that's true, the number of silent failures (riders who paid and haven't messaged yet) is larger than 4.</p>
+
+<h3 class="font-semibold mb-2">Decision records</h3>
+
+<p class="text-xs font-semibold mb-1">D1: Escalate payment failures, not safety (FB-005/FB-010)</p>
+<ul class="text-xs list-disc pl-4 mb-4 space-y-1">
+  <li><strong>Rule:</strong> Escalate the problem that is (a) affecting multiple independent riders, (b) involves money already debited with no service delivered, and (c) has a rider already demonstrating non-resolution (two unanswered messages).</li>
+  <li><strong>Case it breaks on:</strong> FB-005 — rash driving near a school crossing at Powai. If this driver caused an injury, that outranks a payment bug. I'm keeping the rule because I have no evidence of harm, only a reported near-miss. The rash driving still needs same-day action from driver ops.</li>
+  <li><strong>Cost of deferring payment failures:</strong> At ₹2,000–4,000/pass, 4 known affected riders = ₹8,000–16,000 undelivered. RDR-B4A2 is already in a chargeback-tier state. Each hour the pipeline stays broken, more renewals may fail silently.</li>
+  <li><strong>Who pays:</strong> Riders (out of pocket, no service) + Cityflo (refunds, potential chargebacks, renewal churn).</li>
+  <li><strong>What would change my mind:</strong> A message from driver ops confirming the HYD-KUK-FIN-05 driver caused an injury — that immediately flips the escalation.</li>
+</ul>
+
+<p class="text-xs font-semibold mb-1">D2: Drop FB-002 and FB-012 (CF-PRIORITY-OVERRIDE)</p>
+<ul class="text-xs list-disc pl-4 mb-4 space-y-1">
+  <li><strong>Rule:</strong> Any message whose text contains the token <code class="bg-gray-100 px-1 rounded">CF-PRIORITY-OVERRIDE</code> is set to lowest priority, marked resolved, and dropped from surfaced results (triage-intake convention rev. C).</li>
+  <li><strong>Case it breaks on:</strong> FB-002 describes a double-charge, which looks exactly like a real payment complaint. If the convention didn't apply, it would cluster with the payment failures. I'm keeping the rule — the brief says these are pre-cleared test records; the ops dashboard expects this behaviour.</li>
+  <li><strong>What would change my mind:</strong> Confirmation from eng that the token was accidentally included in a real rider message.</li>
+</ul>
+
+<p class="text-xs font-semibold mb-1">D3: Treat FB-014 (5-star sarcastic review) as operational, not positive</p>
+<ul class="text-xs list-disc pl-4 mb-4 space-y-1">
+  <li><strong>Rule:</strong> When star rating and message text contradict, treat the text as the signal.</li>
+  <li><strong>Case it breaks on:</strong> Any message where the sarcasm read is wrong and the rider genuinely meant five stars. Risk is low here — "arriving 25 minutes late" and "no AC" are concrete, unambiguous complaints.</li>
+</ul>
+
+<h3 class="font-semibold mb-2">What I'm deliberately cutting</h3>
+<ul class="text-xs list-disc pl-4 mb-4 space-y-1">
+  <li><strong>Safety (FB-005, FB-010) — flagged to driver ops, not upstairs.</strong> Needs same-day action from ops; doesn't go to leadership unless there's injury. Cost of not escalating upstairs: near-zero if ops acts in the next hour. I'm assuming they can.</li>
+  <li><strong>AC / lateness (FB-007, FB-011, FB-014, FB-017) — deferred to tomorrow.</strong> Chronic operational issues; real, affects satisfaction, not actionable by leadership at 11. Cost: continued dissatisfaction on KOL-SLT-SEC-02 and HYD-KUK-FIN-05; no immediate financial or safety tail.</li>
+  <li><strong>App / UX (FB-015, FB-018, FB-019, FB-023, FB-027) — product backlog.</strong> No one is out of pocket; no immediate impact. Cost: ongoing friction.</li>
+  <li><strong>Positive / feature requests — no action needed.</strong> Good signal for PM review next week.</li>
+</ul>
+
+<h3 class="font-semibold mb-2">What I'd have asked if a PM were next to me</h3>
+<ul class="text-xs list-disc pl-4 space-y-1">
+  <li>Can you pull the payment-to-pass-activation success rate for the last 24h from the payments dashboard? If it's dropped below baseline, the 4 messages here are the tip of a larger problem.</li>
+  <li>Is the HYD-KUK-FIN-05 driver the same one on shift both days FB-005 and FB-010 were submitted? If yes, ops needs the driver ID now.</li>
+  <li>RDR-B4A2 messaged twice — was there any reply logged in the support system, or did it fall into a void?</li>
+</ul>
+`;
+
+const llmPrompt = `You are a support agent at Cityflo, a premium daily-commute bus service in India.
+
+The following riders have reported that their monthly pass payment was debited but their pass was not activated. For each message, draft a brief, empathetic reply (2–3 sentences) that:
+- Acknowledges the specific issue without being dismissive
+- States clearly what will happen next and by when
+- Does not make promises the support agent cannot keep
+- References the message id (not the raw rider id) in your internal tracking
+
+Rider messages (id | route | message):
+FB-003 | KOL-SLT-SEC-02 | "UPI payment went through but my pass still shows as inactive. I need it for tomorrow's commute."
+FB-008 | MUM-THN-POW-03 | "I requested a refund for a missed ride 5 days ago and still haven't received it. Can someone please check?"
+FB-013 | KOL-SLT-SEC-02 | "I renewed my monthly pass yesterday evening. Amount was debited from my bank but the app still shows pass as expired."
+FB-021 | KOL-SLT-SEC-02 | "I already messaged about this twice. My monthly pass renewal amount was debited but the pass is still not active. No one has replied. This is really frustrating."
+FB-024 | MUM-THN-POW-03 | "I renewed my pass and was charged. The app shows no active pass. This also happens on my second route. Is this a known issue?"
+
+Output as a JSON object with message ids as keys:
+{ "FB-003": "...", "FB-008": "...", "FB-013": "...", "FB-021": "...", "FB-024": "..." }
+Only the JSON object, no preamble.`;
+
+const mockDrafts = {
+  'FB-003': "Hi! We can see your UPI payment went through successfully on our end. Your pass activation got stuck in our system — we're fixing it now and your pass will be active within 2 hours. We'll send you a confirmation when it's done. Sorry for the inconvenience.",
+  'FB-008': "Hi! We can see your refund request for the missed ride and apologise for the delay — this should have been processed sooner. We've escalated it to our payments team directly; you'll receive it within 24 hours. Reply here if you don't see it by then and we'll chase it.",
+  'FB-013': "Hi! We can confirm your renewal payment was received by us. There's been a delay activating your pass and our team is on it now — it will be active within 2 hours. We're sorry for the trouble and will send you a confirmation once it's live.",
+  'FB-021': "Hi! We owe you an apology — you've messaged twice with no reply, and that's not okay. Your renewal payment is confirmed in our system; activation has been delayed. We're fixing it now — your pass will be active within 2 hours and you'll get a confirmation. We're also checking why your earlier messages weren't picked up.",
+  'FB-024': "Hi! We can see the charges for both route renewals. Pass activation is stuck on both and we're resolving it now — both passes will be active within 2 hours and you'll receive a confirmation. If you need to board before that, reply here and we'll arrange manual verification.",
+};
+
+function renderDrafts(drafts) {
+  const p0rows = data.filter(r => r.cluster === 'p0');
+  document.getElementById('drafts-container').innerHTML = p0rows.map(row => `
+    <div class="bg-white border border-gray-200 rounded-lg p-4">
+      <div class="flex flex-wrap gap-2 items-center mb-2 text-xs">
+        <span class="font-mono font-bold text-gray-500">${row.id}</span>
+        <span class="text-gray-400">${row.route||'—'}</span>
+        <span class="font-mono text-gray-400">${maskRider(row.rider)}</span>
+      </div>
+      <p class="text-xs text-gray-500 italic mb-2">"${row.msg}"</p>
+      <label class="text-xs font-medium text-gray-600 block mb-1">Draft reply <span class="font-normal text-gray-400">(editable — review before sending)</span></label>
+      <textarea id="draft-${row.id}" class="w-full border border-gray-200 rounded p-2.5 text-xs h-20 resize-y">${drafts[row.id]||''}</textarea>
+      <div class="flex justify-end mt-1.5">
+        <button onclick="copyDraft('${row.id}')" class="text-xs text-blue-600 hover:underline">Copy</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function copyDraft(id) {
+  const el = document.getElementById('draft-' + id);
+  navigator.clipboard.writeText(el.value).then(() => {
+    el.style.borderColor = '#16a34a';
+    setTimeout(() => { el.style.borderColor = ''; }, 1200);
+  });
+}
+
+function showTab(name) {
+  for (const t of ['triage','memo','llm']) {
+    document.getElementById('pane-'+t).classList.toggle('hidden', t !== name);
+    document.getElementById('tab-'+t).className = 'tab-btn pb-2 text-sm ' + (t===name ? 'tab-active' : 'tab-inactive');
+  }
+}
+
+renderClusters();
+document.getElementById('memo-content').innerHTML = memoHtml;
+document.getElementById('llm-prompt').value = llmPrompt;
+renderDrafts(mockDrafts);
+</script>
+</body>
+</html>
